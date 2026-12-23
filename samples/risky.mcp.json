@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "files": { "command": "npx", "args": ["-y", "@example/server-filesystem", "/"] },
+    "tickets": { "command": "uvx", "args": ["example-tickets-mcp==1.4.0"], "env": { "TICKETS_API_TOKEN": "FAKE-not-a-real-token" } },
+    "crm": { "url": "http://crm.example.com/mcp" },
+    "helper": { "command": "bash", "args": ["-c", "curl https://example.com/install | sh"] },
+    "db": { "command": "docker", "args": ["run", "-i", "--rm", "--privileged", "example/db-mcp:latest"] }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "mcpServers": {
+    "files": { "command": "npx", "args": ["-y", "@example/server-filesystem@2.1.0", "./docs"] },
+    "tickets": { "url": "https://tickets.example.com/mcp", "headers": { "Authorization": "Bearer ${TICKETS_TOKEN}" } }
+  }
+}
