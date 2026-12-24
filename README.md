@@ -1,5 +1,13 @@
 # AI agent and MCP permission auditor
 
+[![CI](https://github.com/shakthihs07-shs/mcp-permission-auditor/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/shakthihs07-shs/mcp-permission-auditor/actions/workflows/ci.yml)
+
+**[Sample audit](docs/sample-report.md)** · **[Test on the official MCP servers](docs/real-servers.md)** · **[Portfolio](https://shakthihs07-shs.github.io/)**
+
+<img src="docs/preview.png" alt="Sample audit: 8 high and 3 medium findings, including a plaintext secret and pre-approved commands" width="560">
+
+*Summary of real output from the tool, on fictional sample data.*
+
 AI agents get their tools through MCP (Model Context Protocol) servers. This read-only script audits three things and maps each finding to the [OWASP Top 10 for Agentic Applications](https://genai.owasp.org/2025-12-09/owasp-top-10-for-agentic-applications-the-benchmark-for-agentic-security-in-the-age-of-autonomous-ai/):
 
 1. **Configuration**: credentials, permissions and unpinned packages
