@@ -1,6 +1,6 @@
 # Agent and MCP permission audit
 
-Checked 7 server and permission entries: 8 high, 3 medium.
+Checked 7 servers, tools and permission entries: 8 high, 3 medium.
 
 | Severity | Where | Problem | OWASP | Fix |
 |---|---|---|---|---|

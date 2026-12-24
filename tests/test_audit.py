@@ -71,6 +71,26 @@ class CommandLine(unittest.TestCase):
                     handle.write(text)
                 self.assertEqual(run(path)[0], 2, name)
 
+    def test_server_folders_and_tool_lists(self):
+        code, text = run(self.sample("risky-server"))
+        self.assertEqual((code, text.count("| High |"), text.count("| Medium |")), (1, 6, 2))
+        self.assertEqual(run(self.sample("safe-server"), "--fail-on", "medium")[0], 0)
+        code, text = run(self.sample("poisoned-tools.json"))
+        self.assertEqual((code, "count_tickets" in text), (1, False))
+
+    def test_code_that_cannot_be_checked_is_not_a_pass(self):
+        with tempfile.TemporaryDirectory() as folder:
+            def write(name, text):
+                with open(os.path.join(folder, name), "w", encoding="utf-8") as handle:
+                    handle.write(text)
+            write("index.ts", "eval(x)")
+            self.assertEqual(run(folder)[0], 2)
+            write("server.py", "@mcp.tool()\ndef add(a: int): return a")
+            code, text = run(folder)
+            self.assertEqual((code, "**Not checked:** 1 code file" in text), (2, True))
+            write("server.py", "def (")
+            self.assertEqual(run(folder)[0], 2)
+
 
 if __name__ == "__main__":
     unittest.main()

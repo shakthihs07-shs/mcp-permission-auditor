@@ -1,37 +1,24 @@
-"""Audit MCP server and AI agent permission config files. Read-only, offline, standard library only.
+"""Audit AI agent configs, MCP server code and tool descriptions. Read-only, offline, standard library only.
 
-    python audit.py FILE [FILE ...] [--report out.md] [--fail-on high|medium|never]
+    python audit.py PATH [PATH ...] [--report out.md] [--fail-on high|medium|never]
 """
 import argparse
 import json
+import os
 import re
 import sys
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 from urllib.parse import parse_qsl, urlsplit
 
-# OWASP Top 10 for Agentic Applications 2026
-ASI02 = "ASI02 Tool Misuse and Exploitation"
-ASI03 = "ASI03 Identity and Privilege Abuse"
-ASI04 = "ASI04 Agentic Supply Chain Vulnerabilities"
-ASI05 = "ASI05 Unexpected Code Execution"
-ASI07 = "ASI07 Insecure Inter-Agent Communication"
+from code_audit import audit_code
+from common import ASI02, ASI03, ASI04, ASI05, ASI07, SECRET_NAME, SECRET_VALUE, finding, is_secret
+from injection import audit_tool_list
 
-SECRET_VALUE = re.compile(r"(sk-[A-Za-z0-9_-]{8,}|gh[pousr]_[A-Za-z0-9]{8,}|github_pat_\w{8,}|AKIA[0-9A-Z]{16}|xox[abprs]-[A-Za-z0-9-]{8,})")
-SECRET_NAME = re.compile(r"(token|secret|passw|api[_-]?key|authorization|credential)", re.I)
-REFERENCE = re.compile(r"^(Bearer |Basic |token )?(\$\{[^}]+\}|\$[A-Za-z_]\w*|%\w+%|<[^>]+>)$")
+SKIPPED_FOLDERS = {".git", ".venv", "venv", "node_modules", "site-packages", "__pycache__"}
+CODE_SUFFIXES = (".py", ".js", ".mjs", ".cjs", ".ts", ".go", ".rs", ".java", ".cs", ".rb", ".php")
 SHELLS = {"sh", "bash", "zsh", "cmd", "powershell", "pwsh"}
 BROAD_PATHS = re.compile(r"^(/|~/?|[A-Za-z]:[\\/]?|\$HOME|\$\{HOME\}|%USERPROFILE%|/(home|Users)(/[^/]+)?/?|[A-Za-z]:[\\/]Users([\\/][^\\/]+)?[\\/]?)$")
 PACKAGE = re.compile(r"^@?[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)?([@=:][A-Za-z0-9._+-]+)?$")
-
-
-def finding(severity, owasp, where, problem, fix):
-    return {"severity": severity, "owasp": owasp, "where": where, "problem": problem, "fix": fix}
-
-
-def is_secret(name, value):
-    if not isinstance(value, str) or not value or REFERENCE.match(value):
-        return False
-    return bool(SECRET_VALUE.search(value) or SECRET_NAME.search(name))
 
 
 def secret_places(server):
@@ -117,6 +104,9 @@ def audit_config(source, config):
     """Return (findings, number of servers and permission blocks looked at)."""
     if not isinstance(config, dict):
         raise ValueError("top level is not a JSON object")
+    listed = config.get("result") if isinstance(config.get("result"), dict) else config
+    if isinstance(listed.get("tools"), list):  # a saved tools/list response
+        return audit_tool_list(source, listed["tools"])
     findings, seen = [], 0
     groups = [("", config)]
     projects = config.get("projects")  # ~/.claude.json keeps per-project servers here
@@ -154,11 +144,33 @@ def cell(text):
     return re.sub(r"[\x00-\x1f]+", " ", str(text)).replace("|", "\\|").replace("<", "&lt;").replace("`", "'")
 
 
-def report(findings, seen):
+def files_to_audit(path):
+    """Yield (path, name to show, whether it can be audited). A folder is searched for server code."""
+    root = Path(path)
+    if not root.is_dir():
+        yield root, root.name, True
+        return
+    for folder, folders, names in os.walk(root):
+        folders[:] = sorted(f for f in folders if f not in SKIPPED_FOLDERS)
+        for name in sorted(names):
+            if name.endswith(CODE_SUFFIXES):
+                file = Path(folder, name)
+                yield file, file.relative_to(root).as_posix(), name.endswith(".py")
+
+
+def audit_file(path, name):
+    if path.suffix == ".py":
+        return audit_code(name, path.read_bytes())
+    return audit_config(name, json.loads(path.read_text(encoding="utf-8-sig")))
+
+
+def report(findings, seen, skipped=()):
     order = {"High": 0, "Medium": 1}
     high = sum(f["severity"] == "High" for f in findings)
     lines = ["# Agent and MCP permission audit", "",
-             f"Checked {seen} server and permission entries: {high} high, {len(findings) - high} medium.", ""]
+             f"Checked {seen} servers, tools and permission entries: {high} high, {len(findings) - high} medium.", ""]
+    if skipped:
+        lines += [f"**Not checked:** {len(skipped)} code files this tool cannot read, starting with {cell(skipped[0])}.", ""]
     if findings:
         lines += ["| Severity | Where | Problem | OWASP | Fix |", "|---|---|---|---|---|"]
         for f in sorted(findings, key=lambda f: order[f["severity"]]):
@@ -168,31 +180,37 @@ def report(findings, seen):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("files", nargs="+")
+    parser.add_argument("paths", nargs="+", metavar="PATH", help="config, saved tools/list JSON, Python server, or a folder of server code")
     parser.add_argument("--report", help="write the Markdown report to this file")
     parser.add_argument("--fail-on", choices=["high", "medium", "never"], default="high")
     args = parser.parse_args(argv)
-    findings, seen = [], 0
-    for path in args.files:
-        try:
-            with open(path, encoding="utf-8-sig") as handle:
-                found, count = audit_config(PurePosixPath(path.replace("\\", "/")).name, json.load(handle))
-        except (OSError, ValueError) as error:
-            # A file that cannot be read must not look like a clean result.
-            print(f"error: cannot audit {path}: {error}", file=sys.stderr)
-            return 2
-        findings += found
-        seen += count
+    findings, seen, skipped = [], 0, []
+    for path in args.paths:
+        for file, name, supported in files_to_audit(path):
+            if not supported:
+                skipped.append(name)
+                continue
+            try:
+                found, count = audit_file(file, name)
+            except (OSError, ValueError, SyntaxError, RecursionError) as error:
+                # A file that cannot be read must not look like a clean result.
+                print(f"error: cannot audit {file}: {error}", file=sys.stderr)
+                return 2
+            findings += found
+            seen += count
     if not seen:
-        print("error: no MCP servers or permission settings found", file=sys.stderr)
+        reason = f": {len(skipped)} code files are in a language this tool cannot read" if skipped else ""
+        print(f"error: no MCP servers, tools or permission settings found{reason}", file=sys.stderr)
         return 2
-    text = report(findings, seen)
+    text = report(findings, seen, skipped)
     if args.report:
         with open(args.report, "w", encoding="utf-8", newline="\n") as handle:
             handle.write(text)
     print(text, end="")
     levels = {"high": {"High"}, "medium": {"High", "Medium"}, "never": set()}[args.fail_on]
-    return 1 if any(f["severity"] in levels for f in findings) else 0
+    if any(f["severity"] in levels for f in findings):
+        return 1
+    return 2 if skipped and levels else 0
 
 
 if __name__ == "__main__":
