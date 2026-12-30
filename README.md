@@ -64,7 +64,7 @@ Values are followed through variables, branches, loops and other functions in th
 | Description tries to steer how other tools are used | Medium | ASI01 |
 | Tool returns web content to the model | Medium | ASI01 |
 
-The mapping and severities are my own judgement, not an OWASP rating.
+The mapping and severities are the author's judgement, not an OWASP rating.
 
 ## What you can give it
 
